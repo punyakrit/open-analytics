@@ -16,7 +16,7 @@ import { CSP } from './security';
 import { CRAWL_RETENTION_MS, crawlStats, handleCrawlApi } from './crawls';
 import { cancelImport, DataFastError, importStatus, RUN_BUDGET, runImportStep, runPendingImports, startImport } from './datafast';
 import { checkPayments } from './payment-watch';
-import { breakdown, customers, funnel, makeCtx, ONLINE_EVENTS, ONLINE_MS, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
+import { breakdown, customers, customersToday, funnel, geo, makeCtx, ONLINE_EVENTS, ONLINE_MS, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 
 const app = new Hono<AppEnv>();
 // ---------- sign-in limits (see the login route)
@@ -542,6 +542,7 @@ app.delete('/api/sites/:id', async (c) => {
 // Aggregate stats only. Shared by the owner's dashboard and the public read-only one.
 const overviewHandler = async (c: Context<AppEnv>) => c.json(await overview(makeCtx(c)));
 const crawlsHandler = async (c: Context<AppEnv>) => c.json(await crawlStats(makeCtx(c), c.req.query('kind')));
+const geoHandler = async (c: Context<AppEnv>) => c.json(await geo(makeCtx(c)));
 const breakdownHandler = async (c: Context<AppEnv>) => {
   try {
     return c.json(await breakdown(makeCtx(c), c.req.query('dim') ?? 'source', Number(c.req.query('limit')) || 100));
@@ -562,6 +563,7 @@ const funnelStatsHandler = async (c: Context<AppEnv>) => {
 };
 
 app.get('/api/sites/:id/overview', overviewHandler);
+app.get('/api/sites/:id/geo', geoHandler);
 app.get('/api/sites/:id/crawls', crawlsHandler);
 // Owner-only: suggestions about the site aren't part of a public dashboard.
 app.get('/api/sites/:id/insights', async (c) => c.json(await insights(makeCtx(c))));
@@ -589,6 +591,7 @@ app.post('/api/sites/:id/pending-payments', async (c) => {
 app.post('/api/sites/:id/rematch', async (c) => c.json(await rematchPayments(c.env.DB, c.get('site'))));
 app.get('/api/sites/:id/realtime', async (c) => c.json(await realtime(c.env.DB, c.get('site'))));
 app.get('/api/sites/:id/customers', async (c) => c.json(await customers(makeCtx(c))));
+app.get('/api/sites/:id/customers/today', async (c) => c.json(await customersToday(c.env.DB, c.get('site'))));
 app.get('/api/sites/:id/visitors', async (c) => c.json(await visitors(makeCtx(c))));
 app.get('/api/sites/:id/visitors/:vid', async (c) =>
   c.json(await visitorProfile(c.env.DB, c.get('site'), c.req.param('vid'))),
@@ -671,6 +674,7 @@ app.use('/api/public/sites/:id', publicCache, loadPublicSite);
 app.use('/api/public/sites/:id/*', publicCache, loadPublicSite);
 app.get('/api/public/sites/:id', (c) => c.json(publicFields(c.get('site'))));
 app.get('/api/public/sites/:id/overview', overviewHandler);
+app.get('/api/public/sites/:id/geo', geoHandler);
 app.get('/api/public/sites/:id/crawls', crawlsHandler);
 app.get('/api/public/sites/:id/breakdown', breakdownHandler);
 app.get('/api/public/sites/:id/funnels', funnelsHandler);

@@ -37,3 +37,22 @@ describe('currency conversion', async () => {
     expect(convertWith(rates, 912, 'XYZ', 'USD')).toBeNull();
   });
 });
+
+describe('billing country', async () => {
+  const { countryCode } = await import('../src/worker/payments');
+  const site = { currency: 'USD' } as Site;
+
+  it('keeps two-letter codes only', () => {
+    expect(countryCode(' ng ')).toBe('NG');
+    expect(countryCode('IND')).toBeNull();
+    expect(countryCode('')).toBeNull();
+    expect(countryCode(undefined)).toBeNull();
+  });
+
+  it('reads it from the Dodo billing address, then the customer', () => {
+    const base = { payment_id: 'pay_3', total_amount: 900, currency: 'USD' };
+    expect(dodoPaymentInput(site, { ...base, billing: { country: 'IN' } }, 0).country).toBe('IN');
+    expect(dodoPaymentInput(site, { ...base, customer: { country: 'gb' } }, 0).country).toBe('GB');
+    expect(dodoPaymentInput(site, base, 0).country ?? null).toBeNull();
+  });
+});

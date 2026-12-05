@@ -10,32 +10,40 @@ body {
 body {
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'tnum' 1;
+  font-optical-sizing: auto;
 }
 
 @layer components {
-  /* Surfaces. Panels are flat with a hairline; only things that float (menus, dialogs) cast a shadow. */
+  /* Surfaces. Panels are flat with a hairline; only things that float (menus, dialogs, the live rail) cast a shadow.
+     Radius follows hierarchy: page-level panels 16px, things inside them 10px, chips fully round. */
   .card {
-    @apply rounded-xl border border-stone-200 bg-surface;
+    @apply rounded-2xl border border-stone-200 bg-surface;
   }
   .pop {
     @apply rounded-xl bg-surface shadow-pop;
   }
+  .panel-head {
+    @apply flex min-h-[52px] items-center justify-between gap-3 border-b border-stone-200/80 px-4;
+  }
+  .panel-title {
+    @apply text-[15px] font-semibold tracking-tight text-ink;
+  }
 
   /* Controls */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-stone-200 bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] border border-stone-200 bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-stone-300 hover:bg-stone-50 disabled:opacity-50;
   }
   .btn-dark {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-3.5 py-1.5 text-sm font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] bg-ink px-3.5 py-1.5 text-sm font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-40;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-2 py-1.5 text-sm font-medium text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
   }
   .icon-btn {
-    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink;
   }
   .input {
-    @apply w-full rounded-lg border border-stone-200 bg-surface px-3 py-2 text-sm text-ink outline-none transition placeholder:text-stone-400 focus:border-visitors focus:ring-2 focus:ring-visitors/20;
+    @apply w-full rounded-[10px] border border-stone-200 bg-surface px-3 py-2 text-sm text-ink outline-none transition placeholder:text-stone-400 focus:border-visitors focus:ring-2 focus:ring-visitors/20;
   }
   .label {
     @apply mb-1.5 block text-sm font-medium text-stone-700;
@@ -46,24 +54,64 @@ body {
 
   /* A quiet segmented control: the current choice is ink on a soft fill, the rest are muted text. */
   .tabs {
-    @apply inline-flex items-center gap-0.5 rounded-lg border border-stone-200 bg-surface p-0.5;
+    @apply inline-flex items-center gap-0.5 rounded-[10px] border border-stone-200 bg-surface p-0.5;
   }
   .tab {
-    @apply rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:text-ink;
+    @apply rounded-lg px-2.5 py-1 text-sm text-stone-500 transition-colors hover:text-ink;
   }
   .tab-active {
     @apply bg-stone-100 font-medium text-ink;
+  }
+
+  /* Tabs that sit in a panel's header: an underline marks the open one. */
+  .utab {
+    @apply -mb-px whitespace-nowrap border-b-2 border-transparent px-2.5 py-[15px] text-sm text-stone-500 transition-colors hover:text-ink;
+  }
+  .utab-active {
+    @apply border-ink font-medium text-ink;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-surface px-2.5 py-0.5 text-xs font-medium text-stone-600;
   }
 
   .code {
     @apply block overflow-x-auto whitespace-pre bg-stone-50 p-4 font-mono text-[13px] leading-relaxed text-stone-800;
   }
 
-  /* Numbers: every digit the same width, so columns and changing values don't jump around. */
+  /* Numbers in columns: every digit the same width, so columns and changing values don't jump around. */
   .num {
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.015em;
   }
+  /* Big standalone numbers: Archivo a little narrow, with its own proportional figures (tabular digits look loose this big). */
+  .figure {
+    font-stretch: 88%;
+    font-variant-numeric: proportional-nums;
+    font-feature-settings: 'tnum' 0;
+    letter-spacing: -0.025em;
+  }
+  /* A clock that ticks: narrow, and tabular so the minutes don't shift the line. */
+  .clock {
+    font-stretch: 90%;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  /* Site names and the brand: Archivo a little wide. */
+  .wordmark {
+    font-stretch: 108%;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Thin scrollbars inside panels that scroll on their own (the live rail, long lists). */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--stone-300)) transparent;
+}
+.rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--nightLine)) transparent;
 }
 
 /* Keyboard focus is always visible; mouse clicks don't leave a ring behind. */
@@ -120,6 +168,18 @@ body {
 .ml-pin-pulse{position:absolute;left:50%;bottom:-6px;width:18px;height:18px;margin-left:-9px;border-radius:9999px;opacity:.6;
   animation:ml-pin-pulse 2s ease-out infinite;transform:scale(.4)}
 .ml-pin.is-active .ml-pin-head{transform:scale(1.25)}
+.ml-pin-time{position:absolute;left:50%;bottom:calc(100% + 5px);transform:translateX(-50%);white-space:nowrap;border-radius:9999px;
+  background:rgb(13 19 36 / .82);color:#eef1f8;padding:3px 7px;font:600 10px/1 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  box-shadow:0 0 0 1px rgb(255 255 255 / .1);pointer-events:none;opacity:0;transition:opacity .15s}
+.ml-pin-time:empty{display:none}
+/* A pin's local time shows on hover or when it's picked: with dozens of people on the map, always-on labels pile up. */
+.ml-pin:hover,.ml-pin.is-active{z-index:3}
+.ml-pin:hover .ml-pin-time,.ml-pin.is-active .ml-pin-time{opacity:1}
+/* Someone who just arrived: their row in the arrivals list glows green once. */
+@keyframes oa-arrive{0%{background:rgb(52 211 153 / .22)}100%{background:transparent}}
+.oa-arrive{animation:oa-arrive 2.6s ease-out}
+@media (prefers-reduced-motion:reduce){.oa-arrive{animation:none}}
+.ml-pin.is-active .ml-pin-time{bottom:calc(100% + 11px);background:#eef1f8;color:#0d1324}
 @keyframes ml-pin-pulse{0%{transform:scale(.4);opacity:.7}100%{transform:scale(3.2);opacity:0}}
 .ml-stars{background:
   radial-gradient(1px 1px at 12% 18%,#fff8,transparent),radial-gradient(1px 1px at 82% 12%,#fff6,transparent),
@@ -128,3 +188,60 @@ body {
   radial-gradient(1px 1px at 6% 92%,#fff5,transparent),radial-gradient(1px 1px at 52% 94%,#fff4,transparent),
   radial-gradient(1px 1px at 74% 34%,#fff4,transparent),radial-gradient(1px 1px at 30% 40%,#fff3,transparent),
   radial-gradient(ellipse at 50% 50%,#13235c 0%,#070b1d 55%,#03050c 100%)}
+
+/* People online right now, on the dashboard's world map. */
+.oa-live-dot{position:relative;display:block;width:11px;height:11px;padding:0;border:0;background:none;cursor:default}
+.oa-live-dot.is-clickable{cursor:pointer}
+.oa-live-dot::before,.oa-live-dot::after{content:'';position:absolute;inset:0;border-radius:9999px;background:rgb(var(--live))}
+.oa-live-dot::before{box-shadow:0 0 0 2px rgb(var(--surface))}
+.oa-live-dot::after{animation:ml-pin-pulse 2.2s ease-out infinite;opacity:.6}
+.oa-live-dot.is-night::before,.oa-live-dot.is-night::after{background:rgb(var(--nightLive))}
+.oa-live-dot.is-night::before{box-shadow:0 0 0 2px rgb(var(--night)),0 0 12px 2px rgb(var(--nightLive) / .55)}
+.oa-live-dot.is-clickable:hover::before,.oa-live-dot:focus-visible::before{transform:scale(1.35)}
+.oa-live-dot:focus-visible{outline:2px solid rgb(var(--nightInk));outline-offset:4px;border-radius:9999px}
+@media (prefers-reduced-motion:reduce){.oa-live-dot::after{animation:none;opacity:0}}
+
+/* The sun, where it is overhead, and the hours along the bottom of a map (lib/daynight.ts, components/GeoMap.tsx). */
+.oa-sun{width:12px;height:12px;border-radius:9999px;background:#ffd76a;box-shadow:0 0 0 3px rgb(255 215 106 / .2),0 0 16px 6px rgb(255 215 106 / .42)}
+.oa-ruler{position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;color:rgb(var(--stone-500));
+  font:500 10px/1 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  background:linear-gradient(to top,rgb(var(--stone-100) / .92) 35%,rgb(var(--stone-100) / 0))}
+.oa-ruler span{position:absolute;bottom:7px;transform:translateX(-50%);white-space:nowrap}
+.oa-ruler span::before{content:'';position:absolute;left:50%;bottom:calc(100% + 3px);width:1px;height:4px;background:currentColor;opacity:.45}
+.oa-ruler .is-noon{color:rgb(var(--revenue));font-weight:700}
+.oa-map-night .oa-ruler{color:rgb(var(--nightMuted));background:linear-gradient(to top,rgb(var(--night) / .94) 35%,rgb(var(--night) / 0))}
+.oa-map-night .oa-ruler .is-noon{color:#ffd76a}
+
+/* A payment landing on a map: a gold ring that spreads out and a card that floats above it for a while. */
+.oa-pay-burst{position:relative;width:0;height:0;pointer-events:none}
+.oa-pay-burst i{position:absolute;left:-30px;top:-30px;width:60px;height:60px;border-radius:9999px;border:3px solid #f5b840;
+  animation:oa-pay-ring 1.6s cubic-bezier(.2,.8,.2,1) 3 forwards}
+.oa-pay-burst i:nth-child(2){animation-delay:.35s}
+.oa-pay-burst b{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap;border-radius:9999px;
+  background:#f5b840;color:#1b1203;font:700 13px/1 Archivo,system-ui,sans-serif;padding:7px 11px;box-shadow:0 8px 24px rgba(0,0,0,.35);
+  animation:oa-pay-tag 7s ease forwards}
+@keyframes oa-pay-ring{0%{transform:scale(.2);opacity:1}100%{transform:scale(2.4);opacity:0}}
+@keyframes oa-pay-tag{0%{opacity:0;transform:translate(-50%,8px) scale(.9)}8%{opacity:1;transform:translate(-50%,0) scale(1)}85%{opacity:1}100%{opacity:0}}
+
+/* The dashboard map's own chrome, in the page's colours (components/GeoMap.tsx). */
+.oa-map .maplibregl-ctrl-group{background:rgb(var(--surface));border-radius:10px;box-shadow:0 0 0 1px rgb(var(--stone-200))}
+.oa-map .maplibregl-ctrl-group button+button{border-top-color:rgb(var(--stone-200))}
+[data-theme='dark'] .oa-map .maplibregl-ctrl-icon{filter:invert(1) brightness(.85)}
+.oa-map .maplibregl-ctrl-attrib{font:10px/1.5 Archivo,system-ui,sans-serif}
+.oa-map .maplibregl-ctrl-attrib.maplibregl-compact{margin:0 6px 5px 0;min-height:20px;background:rgb(var(--surface) / .85);color:rgb(var(--stone-500))}
+.oa-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button{width:20px;height:20px;background-size:20px;opacity:.55}
+[data-theme='dark'] .oa-map .maplibregl-ctrl-attrib-button,.oa-map-night .maplibregl-ctrl-attrib-button{filter:invert(1)}
+.oa-map-night .maplibregl-ctrl-attrib.maplibregl-compact{background:rgb(var(--night) / .8);color:rgb(var(--nightMuted))}
+.oa-map-night .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show){background:none}
+.oa-map-night .maplibregl-canvas:focus-visible{outline:2px solid rgb(var(--nightInk) / .6);outline-offset:-2px}
+.oa-map .maplibregl-ctrl-attrib a{color:inherit}
+.oa-map .maplibregl-cooperative-gesture-screen{font:500 14px Archivo,system-ui,sans-serif;background:rgb(var(--ink) / .55)}
+.oa-popup .maplibregl-popup-content{background:rgb(var(--surface));color:rgb(var(--ink));border-radius:10px;padding:9px 11px;
+  box-shadow:0 12px 32px -12px rgb(5 10 30 / .4),0 0 0 1px rgb(var(--stone-200));font:13px/1.35 Archivo,system-ui,sans-serif}
+.oa-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:rgb(var(--surface))}
+.oa-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip{border-bottom-color:rgb(var(--surface))}
+.oa-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:rgb(var(--surface))}
+.oa-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:rgb(var(--surface))}
+.oa-pop-title{font-weight:600;margin-bottom:2px}
+.oa-pop-row{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+.oa-pop-muted{color:rgb(var(--stone-500))}

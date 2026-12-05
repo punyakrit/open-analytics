@@ -77,9 +77,9 @@ export function Toolbar({
   update,
   overview,
   onRefresh,
-  onLive,
   loading,
   readOnly = false,
+  tabs,
 }: {
   site: Site;
   sites: Site[];
@@ -87,9 +87,10 @@ export function Toolbar({
   update: (p: Partial<Query>) => void;
   overview: Overview | null;
   onRefresh: () => void;
-  onLive: () => void;
   loading: boolean;
   readOnly?: boolean;
+  /** The view switcher (Overview, Search & AI), shown beside the site's name. */
+  tabs?: ReactNode;
 }) {
   const [from, setFrom] = useState(q.from ?? '');
   const [to, setTo] = useState(q.to ?? '');
@@ -118,7 +119,7 @@ export function Toolbar({
   const back = () => ((window.history.state as { app?: boolean } | null)?.app ? window.history.back() : navigate('/'));
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {/* Which site */}
       <div className="flex min-w-0 items-center gap-1">
         <button className="icon-btn -ml-2" onClick={back} aria-label="All websites" title="All websites">
@@ -126,9 +127,12 @@ export function Toolbar({
         </button>
         <Dropdown
           button={
-            <button className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 transition-colors hover:bg-stone-100" aria-label="Switch website">
+            <button className="flex min-w-0 items-center gap-2.5 rounded-[10px] px-2 py-1 transition-colors hover:bg-stone-100" aria-label="Switch website">
               <Favicon domain={site.domain} size={24} />
-              <span className="max-w-[220px] truncate text-xl font-semibold tracking-tight">{site.name}</span>
+              <span className="min-w-0 text-left">
+                <span className="wordmark block max-w-[220px] truncate text-[19px] font-bold leading-tight">{site.name}</span>
+                <span className="block max-w-[220px] truncate text-xs leading-tight text-stone-500">{site.domain}</span>
+              </span>
               <ChevronDownIcon />
             </button>
           }
@@ -158,10 +162,12 @@ export function Toolbar({
         </Dropdown>
       </div>
 
+      {tabs}
+
       {/* When */}
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <div className="flex h-9 items-stretch rounded-lg border border-stone-200 bg-surface">
-          <button className="flex w-8 items-center justify-center rounded-l-lg text-stone-500 hover:bg-stone-50 hover:text-ink" onClick={() => shift(-1)} aria-label="Previous period">
+        <div className="flex h-9 items-stretch rounded-[10px] border border-stone-200 bg-surface">
+          <button className="flex w-8 items-center justify-center rounded-l-[10px] text-stone-500 hover:bg-stone-50 hover:text-ink" onClick={() => shift(-1)} aria-label="Previous period">
             <ChevronIcon dir="left" />
           </button>
           <Dropdown
@@ -204,7 +210,7 @@ export function Toolbar({
             )}
           </Dropdown>
           <button
-            className="flex w-8 items-center justify-center rounded-r-lg text-stone-500 hover:bg-stone-50 hover:text-ink disabled:opacity-30"
+            className="flex w-8 items-center justify-center rounded-r-[10px] text-stone-500 hover:bg-stone-50 hover:text-ink disabled:opacity-30"
             onClick={() => shift(1)}
             disabled={!canForward}
             aria-label="Next period"
@@ -238,11 +244,6 @@ export function Toolbar({
         </Dropdown>
 
         {!readOnly && <LivePayments sites={sites} siteId={site.id} onNew={onRefresh} />}
-
-        <button className="btn h-9" onClick={onLive} title="Real-time map (M)">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-live" />
-          <span className="num">{overview?.online ?? 0}</span> online
-        </button>
 
         <div className="flex items-center">
           <button className="icon-btn" onClick={onRefresh} aria-label="Refresh" title="Refresh">

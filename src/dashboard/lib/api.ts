@@ -83,6 +83,15 @@ export interface Overview {
   imported?: { from: string; to: string; origin: string } | null;
 }
 
+/** Visitors in one place (about 10 km), for the world map. */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+  city: string | null;
+  country: string | null;
+  visitors: number;
+}
+
 export interface BreakdownRow {
   label: string | null;
   visitors: number;

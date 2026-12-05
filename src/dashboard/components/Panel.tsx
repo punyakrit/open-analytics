@@ -97,29 +97,29 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
   const { money } = useDash();
   const sorted = useMemo(() => [...rows].sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || b.visitors - a.visitors), [rows, sort]);
   const shown = limit ? sorted.slice(0, limit) : sorted;
-  const maxV = Math.max(1, ...rows.map((r) => r.visitors));
-  const maxR = Math.max(1, ...rows.map((r) => r.revenue));
-  const hasRevenue = rows.some((r) => r.revenue > 0);
+  // One bar per row, for whichever number the list is sorted by: its share of the biggest row.
+  const max = Math.max(1, ...rows.map((r) => Math.max(0, r[sort] ?? 0)));
+  const total = Math.max(1, rows.reduce((n, r) => n + r.visitors, 0));
 
   return (
     <div className="space-y-0.5">
       {shown.map((r, i) => {
-        const vw = (r.visitors / maxV) * (hasRevenue ? 62 : 100);
-        const rw = hasRevenue ? (Math.max(0, r.revenue) / maxR) * 38 : 0;
+        const value = Math.max(0, r[sort] ?? 0);
         return (
           <div
             key={`${r.label}-${i}`}
-            className={`group relative flex h-9 items-center rounded-md ${tab.filter ? 'cursor-pointer' : ''}`}
+            className={`group relative flex h-[34px] items-center rounded-lg ${tab.filter ? 'cursor-pointer' : ''}`}
             onClick={() => onPick?.(r)}
           >
-            <div className="absolute inset-0 flex">
-              <div className="rounded-l-md bg-visitorsSoft" style={{ width: `${vw}%`, minWidth: r.visitors ? 3 : 0 }} />
-              {rw > 0 && <div className="rounded-r-md bg-revenueSoft" style={{ width: `${rw}%` }} />}
-            </div>
-            <div className="absolute inset-0 hidden rounded-md ring-1 ring-stone-300 group-hover:block" />
+            <div
+              className={`absolute inset-y-0 left-0 rounded-lg transition-[width] duration-300 ${sort === 'revenue' ? 'bg-revenueSoft' : 'bg-visitorsSoft'}`}
+              style={{ width: `${(value / max) * 100}%`, minWidth: value ? 3 : 0 }}
+            />
+            <div className="absolute inset-0 hidden rounded-lg ring-1 ring-stone-300 group-hover:block" />
             <div className="relative flex min-w-0 flex-1 items-center gap-2.5 px-2.5 text-sm">{renderLabel(dim, r)}</div>
             <div className="relative flex shrink-0 items-center gap-3 pr-2.5 text-sm font-medium">
               {r.revenue !== 0 && sort !== 'revenue' && <span className="num hidden font-normal text-stone-500 group-hover:inline">{money(r.revenue)}</span>}
+              {sort !== 'revenue' && <span className="num hidden w-11 text-right text-xs font-normal text-stone-400 group-hover:inline">{fmtPct(r.visitors / total, 0)}</span>}
               <span className="num">{sort === 'revenue' ? money(r.revenue, true) : fmtNumber(r.visitors)}</span>
             </div>
             <div className="pop pointer-events-none absolute left-1/2 top-full z-30 mt-1 hidden w-60 -translate-x-1/2 px-3 py-2.5 text-xs group-hover:block">
@@ -145,7 +145,7 @@ const Tip = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-export function Panel({ tabs }: { tabs: TabDef[] }) {
+export function Panel({ tabs, className = 'min-h-[436px]' }: { tabs: TabDef[]; className?: string }) {
   const { site, base, q, reloadKey, addFilter, money } = useDash();
   const [saved, setActive] = usePref(`ml_tab_${tabs[0].dim}`, tabs[0].dim);
   const active = tabs.some((t) => t.dim === saved) ? saved : tabs[0].dim;
@@ -164,38 +164,35 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
   const filtered = (data ?? []).filter((r) => !search || (r.label ?? '').toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="card flex min-h-[500px] flex-col">
-      <div className="flex items-end justify-between gap-2 border-b border-stone-200 px-3">
-        <div className="-mb-px flex overflow-x-auto" role="tablist">
+    <div className={`card flex flex-col overflow-hidden ${className}`}>
+      <div className="flex items-end justify-between gap-2 border-b border-stone-200 px-2">
+        <div className="thin-scroll flex overflow-x-auto" role="tablist">
           {tabs.map((t) => (
-            <button
-              key={t.dim}
-              role="tab"
-              aria-selected={t.dim === active}
-              className={`whitespace-nowrap border-b-2 px-2.5 pb-2.5 pt-3 text-sm transition-colors ${
-                t.dim === active ? 'border-ink font-medium text-ink' : 'border-transparent text-stone-500 hover:text-ink'
-              }`}
-              onClick={() => setActive(t.dim)}
-            >
+            <button key={t.dim} role="tab" aria-selected={t.dim === active} className={`utab ${t.dim === active ? 'utab-active' : ''}`} onClick={() => setActive(t.dim)}>
               {t.label}
             </button>
           ))}
         </div>
+        {/* One quiet switch: the list is ranked, and its bars drawn, by visitors or by revenue. */}
         <button
-          className="mb-1.5 flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 hover:text-ink"
-          onClick={() => setSort((s) => (s === 'visitors' ? 'revenue' : 'visitors'))}
-          title="Sort by visitors or by revenue"
+          className="mb-1.5 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-500 transition-colors hover:bg-stone-100 hover:text-ink"
+          onClick={() => setSort(sort === 'visitors' ? 'revenue' : 'visitors')}
+          title={sort === 'visitors' ? 'Ranked by visitors. Click to rank by revenue.' : 'Ranked by revenue. Click to rank by visitors.'}
         >
-          By {sort === 'visitors' ? 'visitors' : 'revenue'}
+          <span className={`h-2 w-2 rounded-full ${sort === 'revenue' ? 'bg-revenue' : 'bg-visitors'}`} />
+          {sort === 'revenue' ? 'Revenue' : 'Visitors'}
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />
+          </svg>
         </button>
       </div>
-      <div className={`flex-1 p-2 ${loading && !data ? 'animate-pulse' : ''}`}>
+      <div className={`flex-1 p-2 ${loading && !data ? 'animate-pulse' : ''} ${loading && data ? 'opacity-60 transition-opacity' : ''}`}>
         {error && <p className="p-3 text-sm text-red-600">{error}</p>}
         {data && data.length === 0 && <p className="px-3 py-10 text-center text-sm text-stone-400">Nothing yet for these dates.</p>}
         {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}
       </div>
       {data && data.length > 10 && (
-        <button className="mx-auto mb-3 rounded-md px-3 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 hover:text-ink" onClick={() => setDetails(true)}>
+        <button className="mx-auto mb-3 rounded-lg px-3 py-1.5 text-xs font-medium text-stone-500 hover:bg-stone-100 hover:text-ink" onClick={() => setDetails(true)}>
           See all {data.length}
         </button>
       )}

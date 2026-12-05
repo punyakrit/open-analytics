@@ -6,7 +6,7 @@ import { useApi } from '../lib/useApi';
 // The map library is large, so it is only downloaded when this page opens.
 const LiveView = lazy(() => import('../components/LiveView'));
 
-const Space = () => <div className="fixed inset-0 bg-[#070b1d]" />;
+const Space = () => <div className="fixed inset-0 bg-night" />;
 
 /** /site/:id/live: the full-page real-time map. Public sites show it to anyone; private ones only to the owner. */
 export function LivePage({ siteId, readOnly }: { siteId: string; readOnly: boolean }) {
@@ -19,7 +19,7 @@ export function LivePage({ siteId, readOnly }: { siteId: string; readOnly: boole
   const close = () => (window.history.state?.app ? window.history.back() : navigate(`/site/${site.id}`));
   return (
     <Suspense fallback={<Space />}>
-      <LiveView site={site} base={base} onClose={close} />
+      <LiveView site={site} base={base} onClose={close} readOnly={readOnly} />
     </Suspense>
   );
 }

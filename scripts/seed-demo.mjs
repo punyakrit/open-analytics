@@ -33,13 +33,22 @@ const SOURCES = [
 ];
 const CAMPAIGNS = { X: ['launch-tweet', 'build-in-public-thread', 'revenue-screenshot'], Medium: ['how-i-built-article'], LinkedIn: ['founder-post'] };
 const PAGES = ['/', '/', '/', '/pricing', '/blog/seo-for-saas', '/blog/how-to-get-first-customers', '/features', '/docs', '/changelog', '/about'];
-const COUNTRIES = [['US', 'California', 'San Francisco'], ['US', 'New York', 'New York'], ['GB', 'England', 'London'], ['IN', 'Karnataka', 'Bengaluru'], ['IN', 'Maharashtra', 'Mumbai'], ['DE', 'Berlin', 'Berlin'], ['FR', 'Île-de-France', 'Paris'], ['CA', 'Ontario', 'Toronto'], ['SG', 'Singapore', 'Singapore'], ['ES', 'Madrid', 'Madrid'], ['BR', 'São Paulo', 'São Paulo'], ['NL', 'North Holland', 'Amsterdam']];
+// [country, region, city, lat, lon]: sessions get the city's point, for the map.
+const COUNTRIES = [
+  ['US', 'California', 'San Francisco', 37.77, -122.42], ['US', 'New York', 'New York', 40.71, -74.01], ['GB', 'England', 'London', 51.51, -0.13],
+  ['IN', 'Karnataka', 'Bengaluru', 12.97, 77.59], ['IN', 'Maharashtra', 'Mumbai', 19.08, 72.88], ['IN', 'Delhi', 'New Delhi', 28.61, 77.21],
+  ['NG', 'Lagos', 'Lagos', 6.52, 3.38], ['NG', 'FCT', 'Abuja', 9.08, 7.4], ['PK', 'Punjab', 'Lahore', 31.55, 74.34],
+  ['DE', 'Berlin', 'Berlin', 52.52, 13.4], ['FR', 'Île-de-France', 'Paris', 48.86, 2.35], ['CA', 'Ontario', 'Toronto', 43.65, -79.38],
+  ['SG', 'Singapore', 'Singapore', 1.35, 103.82], ['ES', 'Madrid', 'Madrid', 40.42, -3.7], ['BR', 'São Paulo', 'São Paulo', -23.55, -46.63],
+  ['NL', 'North Holland', 'Amsterdam', 52.37, 4.9], ['AU', 'New South Wales', 'Sydney', -33.87, 151.21], ['JP', 'Tokyo', 'Tokyo', 35.68, 139.69],
+  ['MX', 'Mexico City', 'Mexico City', 19.43, -99.13], ['AE', 'Dubai', 'Dubai', 25.2, 55.27], ['KE', 'Nairobi', 'Nairobi', -1.29, 36.82],
+];
 const DEVICES = [[['Chrome', 'Mac OS', 'Desktop'], 40], [['Safari', 'Mac OS', 'Desktop'], 12], [['Mobile Safari', 'iOS', 'Mobile'], 18], [['Chrome', 'Windows', 'Desktop'], 14], [['Chrome', 'Android', 'Mobile'], 8], [['Firefox', 'Linux', 'Desktop'], 4], [['Edge', 'Windows', 'Desktop'], 3], [['Twitter', 'iOS', 'Mobile'], 3]];
 const NAMES = ['Vlad Petrov', 'Jordan Lee', 'Ricardo Alves', 'Mia Schmidt', 'Jack Turner', 'Aisha Khan', 'Lucas Martin', 'Priya Sharma', 'Noah Kim', 'Emma Rossi', 'Ravi Patel', 'Sofia Garcia', 'Liam Chen', 'Chloe Dubois'];
 
 const out = [];
 out.push(`DELETE FROM events WHERE site_id = '${siteId}';`, `DELETE FROM sessions WHERE site_id = '${siteId}';`, `DELETE FROM visitors WHERE site_id = '${siteId}';`, `DELETE FROM payments WHERE site_id = '${siteId}';`, `DELETE FROM funnels WHERE site_id = '${siteId}';`, `DELETE FROM sites WHERE id = '${siteId}';`);
-out.push(`INSERT INTO sites (id, name, domain, timezone, currency, api_key, created_at) VALUES ('${siteId}', 'Shipcrate', 'shipcrate.dev', 'UTC', 'USD', 'ml_demo_key', ${now - 60 * DAY});`);
+out.push(`INSERT INTO sites (id, name, domain, timezone, currency, api_key, created_at, public) VALUES ('${siteId}', 'Shipcrate', 'shipcrate.dev', 'UTC', 'USD', 'ml_demo_key', ${now - 60 * DAY}, 1);`);
 out.push(`INSERT INTO funnels (id, site_id, name, steps, created_at) VALUES ('fun00001', '${siteId}', 'Landing → Checkout', ${q(JSON.stringify([{ type: 'page', value: '/' }, { type: 'page', value: '/pricing' }, { type: 'goal', value: 'checkout_click' }]))}, ${now});`);
 
 let payN = 0;
@@ -52,7 +61,7 @@ for (let d = 34; d >= 0; d--) {
     const src = weighted(SOURCES);
     const s = d === 9 && rand() < 0.6 ? SOURCES[0][0] : src;
     const vid = uuid(), sid = uuid();
-    const [country, region, city] = pick(COUNTRIES);
+    const [country, region, city, clat, clon] = pick(COUNTRIES);
     const [browser, os, device] = weighted(DEVICES);
     const camp = CAMPAIGNS[s.source] && rand() < 0.7 ? pick(CAMPAIGNS[s.source]) : null;
     const entry = s.source === 'Google' ? pick(['/blog/seo-for-saas', '/blog/how-to-get-first-customers', '/']) : s.source === 'Medium' ? '/blog/how-to-get-first-customers' : pick(PAGES.slice(0, 5));
@@ -78,12 +87,12 @@ for (let d = 34; d >= 0; d--) {
     const name = paid ? pick(NAMES) : null;
     out.push(`INSERT INTO visitors (site_id, id, first_seen, name, email) VALUES ('${siteId}', '${vid}', ${start - (paid && rand() < 0.5 ? Math.floor(rand() * 10 * DAY) : 0)}, ${q(name)}, ${q(name ? name.toLowerCase().replace(' ', '.') + '@example.com' : null)});`);
     out.push(
-      `INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, duration, pageviews, goals, hostname, entry_page, exit_page, referrer, referrer_domain, source, channel, utm_source, utm_medium, utm_campaign, utm_term, utm_content, ref, country, region, city, browser, os, device) VALUES ('${siteId}', '${sid}', '${vid}', ${start}, ${last}, ${duration}, ${pages.length}, ${goals}, 'shipcrate.dev', ${q(entry)}, ${q(pages.at(-1))}, ${q(s.referrer)}, ${q(s.domain)}, ${q(s.source)}, ${q(s.channel)}, ${q(camp ? s.source.toLowerCase() : null)}, ${q(camp ? 'social' : null)}, ${q(camp)}, NULL, NULL, NULL, '${country}', ${q(region)}, ${q(city)}, '${browser}', '${os}', '${device}');`,
+      `INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, duration, pageviews, goals, hostname, entry_page, exit_page, referrer, referrer_domain, source, channel, utm_source, utm_medium, utm_campaign, utm_term, utm_content, ref, country, region, city, browser, os, device, lat, lon) VALUES ('${siteId}', '${sid}', '${vid}', ${start}, ${last}, ${duration}, ${pages.length}, ${goals}, 'shipcrate.dev', ${q(entry)}, ${q(pages.at(-1))}, ${q(s.referrer)}, ${q(s.domain)}, ${q(s.source)}, ${q(s.channel)}, ${q(camp ? s.source.toLowerCase() : null)}, ${q(camp ? 'social' : null)}, ${q(camp)}, NULL, NULL, NULL, '${country}', ${q(region)}, ${q(city)}, '${browser}', '${os}', '${device}', ${clat}, ${clon});`,
     );
     for (const [ts, type, n, p] of events) out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${sid}', '${vid}', ${ts}, '${type}', ${q(n)}, ${q(p)});`);
     if (paid) {
       const amount = pick([4900, 9900, 9900, 16900, 29900]);
-      out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name) VALUES ('pay_demo_${++payN}', '${siteId}', 'dodo', ${t + 60_000 > now ? now - 1000 : t + 60_000}, ${amount}, 'payment', 'USD', '${vid}', '${sid}', 'cus_${payN}', ${q(name.toLowerCase().replace(' ', '.') + '@example.com')}, ${q(name)});`);
+      out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, country) VALUES ('pay_demo_${++payN}', '${siteId}', 'dodo', ${t + 60_000 > now ? now - 1000 : t + 60_000}, ${amount}, 'payment', 'USD', '${vid}', '${sid}', 'cus_${payN}', ${q(name.toLowerCase().replace(' ', '.') + '@example.com')}, ${q(name)}, '${country}');`);
     }
   }
 }
@@ -94,19 +103,48 @@ const LIVE = [
   ['GB', 'London', 51.51, -0.13, 'ChatGPT', 'chatgpt.com', 'AI', '/'],
   ['IN', 'Bengaluru', 12.97, 77.59, 'Direct/None', null, 'Direct', '/features'],
   ['NL', 'Amsterdam', 52.37, 4.9, 'Reddit', 'reddit.com', 'Organic Social', '/'],
+  ['NG', 'Lagos', 6.52, 3.38, 'ChatGPT', 'chatgpt.com', 'AI', '/pricing'],
+  ['NG', 'Abuja', 9.08, 7.4, 'X', 't.co', 'Organic Social', '/blog/how-to-get-first-customers'],
+  ['PK', 'Battagram', 34.68, 73.02, 'Google', 'google.com', 'Organic Search', '/'],
+  ['JP', 'Tokyo', 35.68, 139.69, 'Direct/None', null, 'Direct', '/docs'],
+  ['AU', 'Sydney', -33.87, 151.21, 'Product Hunt', 'producthunt.com', 'Referral', '/'],
+  ['BR', 'São Paulo', -23.55, -46.63, 'YouTube', 'youtube.com', 'Organic Social', '/features'],
+  ['IN', 'Mumbai', 19.08, 72.88, 'ChatGPT', 'chatgpt.com', 'AI', '/pricing'],
 ];
 LIVE.forEach(([cc, city, lat, lon, source, domain, channel, page], i) => {
   const vid = uuid(), sid = uuid();
-  const start = now - (i + 1) * 70_000;
+  const start = now - (i + 1) * 40_000;
   out.push(`INSERT INTO visitors (site_id, id, first_seen) VALUES ('${siteId}', '${vid}', ${start});`);
   out.push(`INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, duration, pageviews, goals, hostname, entry_page, exit_page, referrer_domain, source, channel, country, city, browser, os, device, lat, lon) VALUES ('${siteId}', '${sid}', '${vid}', ${start}, ${now - 15_000}, 60000, 2, ${i === 0 ? 1 : 0}, 'shipcrate.dev', '/', ${q(page)}, ${q(domain)}, ${q(source)}, ${q(channel)}, '${cc}', ${q(city)}, 'Chrome', 'Mac OS', '${i === 3 ? 'Mobile' : 'Desktop'}', ${lat}, ${lon});`);
   out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${sid}', '${vid}', ${start}, 'pageview', NULL, '/');`);
   out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${sid}', '${vid}', ${start + 30_000}, 'pageview', NULL, ${q(page)});`);
+  if (i === 1) {
+    // A returning customer: found the site through ChatGPT 12 days ago, came back from X and paid, and is back today.
+    out.push(`UPDATE visitors SET first_seen = ${now - 12 * DAY}, name = 'Dana Whitfield', email = 'dana@example.com' WHERE site_id = '${siteId}' AND id = '${vid}';`);
+    const visits = [
+      [now - 12 * DAY, 'ChatGPT', 'chatgpt.com', 'AI', ['/', '/features', '/pricing']],
+      [now - 5 * DAY, 'X', 't.co', 'Organic Social', ['/blog/seo-for-saas', '/pricing']],
+    ];
+    visits.forEach(([at, source, domain, channel, pages], k) => {
+      const old = uuid();
+      out.push(`INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, duration, pageviews, goals, hostname, entry_page, exit_page, referrer_domain, source, channel, country, city, browser, os, device, lat, lon) VALUES ('${siteId}', '${old}', '${vid}', ${at}, ${at + 240_000}, 240000, ${pages.length}, ${k}, 'shipcrate.dev', ${q(pages[0])}, ${q(pages.at(-1))}, ${q(domain)}, ${q(source)}, ${q(channel)}, '${cc}', ${q(city)}, 'Chrome', 'Mac OS', 'Desktop', ${lat}, ${lon});`);
+      pages.forEach((pg, n) => out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${old}', '${vid}', ${at + n * 60_000}, 'pageview', NULL, ${q(pg)});`));
+      if (k === 1) {
+        out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${old}', '${vid}', ${at + 150_000}, 'goal', 'checkout_click', '/pricing');`);
+        out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, country) VALUES ('pay_demo_dana', '${siteId}', 'dodo', ${at + 200_000}, 16900, 'payment', 'USD', '${vid}', '${old}', 'cus_dana', 'dana@example.com', 'Dana Whitfield', 'US');`);
+      }
+    });
+  }
   if (i === 0) {
     out.push(`INSERT INTO events (site_id, session_id, visitor_id, ts, type, name, path) VALUES ('${siteId}', '${sid}', '${vid}', ${start + 50_000}, 'goal', 'checkout_click', '/pricing');`);
     out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name) VALUES ('pay_demo_live', '${siteId}', 'dodo', ${start + 60_000}, 9900, 'payment', 'USD', '${vid}', '${sid}', 'cus_live', 'socianova@example.com', 'SociaNova');`);
   }
 });
+
+// Payments with no recorded visit: the checkout passed a visitor id that never sent a page view (an ad blocker),
+// and one with no id at all. The Journey shows them as "No visit recorded" with the billing country.
+out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, country) VALUES ('pay_demo_blocked', '${siteId}', 'dodo', ${now - 3 * 3_600_000}, 9900, 'payment', 'USD', '${uuid()}', '${uuid()}', 'cus_blocked', 'tomi@example.com', 'Tomi Adeyemi', 'NG');`);
+out.push(`INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, country) VALUES ('pay_demo_noid', '${siteId}', 'dodo', ${now - 26 * 3_600_000}, 4900, 'payment', 'USD', NULL, NULL, 'cus_noid', 'r.park@example.com', 'Rachel Park', 'KR');`);
 
 // Crawler visits for the AI crawlers panel: a few AI-answer fetches a day, steady indexing, bursts of training.
 out.push(`DELETE FROM crawls WHERE site_id = '${siteId}';`);

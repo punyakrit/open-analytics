@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { currencyDecimals } from '../../shared/currency';
 import { displayName } from '../../shared/names';
 import { api, type Site } from '../lib/api';
-import { launchFireworks } from '../lib/fireworks';
+import { celebrate } from '../lib/confetti';
 import { fmtCharged, fmtMoney } from '../lib/format';
 import { usePref } from '../lib/prefs';
 import { playCashRegister, unlockAudio } from '../lib/sounds';
@@ -35,7 +35,8 @@ const TOAST_MS = 12_000;
 /**
  * The "Live payments" switch. While it's on, the server is asked every 20 seconds (and on "Check now") for
  * payments since the last check; Dodo sites connected by API key are pulled from Dodo right then. Each new
- * payment rings a cash register, sets off fireworks and shows who paid. `siteId` limits it to one site.
+ * payment rings a cash register, throws confetti over the whole screen (and marks the buyer on any map on the
+ * page) and shows who paid. `siteId` limits it to one site.
  */
 export function LivePayments({ sites, siteId, onNew }: { sites: Site[]; siteId?: string; onNew?: () => void }) {
   const [on, setOn] = usePref('oa_live_payments', false);
@@ -61,7 +62,9 @@ export function LivePayments({ sites, siteId, onNew }: { sites: Site[]; siteId?:
       fresh.forEach((p) => seen.current.add(p.id));
       if (fresh.length) {
         playCashRegister();
-        launchFireworks(Math.min(6, 3 + fresh.length));
+        fresh.forEach((p, i) =>
+          celebrate({ id: p.id, site_id: p.site_id, amount: p.amount, label: fmtMoney(p.amount, p.currency, currencyDecimals(p.currency)) }, i === 0 ? Math.min(2.5, fresh.length) : 0.4),
+        );
         setToasts((t) => [...fresh.slice(-3).reverse(), ...t].slice(0, 4));
         onNewRef.current?.();
       }
@@ -106,7 +109,7 @@ export function LivePayments({ sites, siteId, onNew }: { sites: Site[]; siteId?:
           <button
             className="flex items-center gap-2 rounded-l-lg px-3 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100"
             onClick={() => setOn(false)}
-            title="Live payments is on: new payments ring and set off fireworks. Click to turn it off."
+            title="Live payments is on: new payments ring and throw confetti. Click to turn it off."
           >
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live opacity-60" />
@@ -131,14 +134,14 @@ export function LivePayments({ sites, siteId, onNew }: { sites: Site[]; siteId?:
             unlockAudio(); // browsers only allow sound after a click
             setOn(true);
           }}
-          title="Ring and show fireworks when someone pays. Checks every 20 seconds while this page is open."
+          title="Ring and throw confetti when someone pays. Checks every 20 seconds while this page is open."
         >
           <BellIcon size={15} /> Live payments
         </button>
       )}
 
       {toasts.length > 0 && (
-        <div className="fixed right-4 top-4 z-[90] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2" role="status" aria-live="polite">
+        <div className="fixed left-1/2 top-4 z-[96] flex w-[min(380px,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" role="status" aria-live="polite">
           {toasts.map((p) => {
             const site = siteOf(p.site_id);
             const who = p.visitor_id ? displayName(p.visitor_id, p.name, p.email) : p.name || p.email || 'Someone';

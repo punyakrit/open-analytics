@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { AppEnv, Site } from './env';
-import { bucketLabels, bucketSql, resolveRange, tzOffset, type Range } from './lib/time';
+import { bucketLabels, bucketSql, resolveRange, startOfDay, tzOffset, type Range } from './lib/time';
 import { currencyDecimals } from './payments';
 
 /** Filters that live on the session row (clicking a row in the dashboard adds one of these). */
@@ -424,20 +424,46 @@ function merge(visits: any[], revenue: any[]): BreakdownRow[] {
   return rows;
 }
 
+/**
+ * Where visitors were in the period, for the dashboard's world map: visitors grouped by place (rounded to about
+ * 10 km), busiest first. Aggregates only, so it is shared with public dashboards. Imported history has no
+ * locations, so it isn't on the map.
+ */
+export async function geo(ctx: Ctx, limit = 1500) {
+  const w = sessionsWhere(ctx);
+  const lim = Math.max(1, Math.min(3000, limit));
+  const res = await ctx.db
+    .prepare(
+      `SELECT ROUND(s.lat, 1) AS lat, ROUND(s.lon, 1) AS lon, MAX(s.city) AS city, MAX(s.country) AS country,
+              COUNT(DISTINCT s.visitor_id) AS visitors
+       FROM sessions s WHERE ${w.sql} AND s.lat IS NOT NULL AND s.lon IS NOT NULL
+       GROUP BY ROUND(s.lat, 1), ROUND(s.lon, 1) ORDER BY visitors DESC LIMIT ${lim}`,
+    )
+    .bind(...w.params)
+    .all<{ lat: number; lon: number; city: string | null; country: string | null; visitors: number }>();
+  return res.results;
+}
+
 /** Customers in the period, with where they came from (the "Journey" tab). */
 export async function customers(ctx: Ctx) {
   const { db, site, range } = ctx;
   const f = filterSql(ctx.filters);
   const join = hasFilters(ctx.filters) ? 'JOIN' : 'LEFT JOIN';
+  // The credited visit, or (when that id was never recorded) the visitor's own last visit before paying.
+  const visit = `COALESCE(
+      (SELECT x.id FROM sessions x WHERE x.site_id = p.site_id AND x.id = p.session_id),
+      (SELECT x.id FROM sessions x WHERE x.site_id = p.site_id AND x.visitor_id = p.visitor_id AND x.started_at <= p.ts + 60000
+       ORDER BY (x.channel != 'Direct') DESC, x.started_at DESC LIMIT 1))`;
   const res = await db
     .prepare(
-      `SELECT p.id, p.ts, p.amount, p.currency, p.renewal, p.matched_by, p.email AS pay_email, p.name AS pay_name, p.visitor_id, p.session_id,
+      `SELECT p.id, p.ts, p.amount, p.currency, p.renewal, p.matched_by, p.email AS pay_email, p.name AS pay_name, p.visitor_id,
+              s.id AS session_id, p.country AS pay_country,
               v.first_seen, v.name, v.email, v.user_id,
               s.source, s.channel, s.referrer_domain, s.utm_campaign, s.ref, s.country, s.city, s.device, s.os, s.browser, s.entry_page,
               (SELECT COUNT(*) FROM sessions s2 WHERE s2.site_id = p.site_id AND s2.visitor_id = p.visitor_id AND s2.started_at <= p.ts) AS visits
        FROM payments p
        LEFT JOIN visitors v ON v.site_id = p.site_id AND v.id = p.visitor_id
-       ${join} sessions s ON s.site_id = p.site_id AND s.id = p.session_id
+       ${join} sessions s ON s.site_id = p.site_id AND s.id = ${visit}
        WHERE p.site_id = ? AND p.kind = 'payment' AND p.ts >= ? AND p.ts < ?${f.sql}
        ORDER BY p.ts DESC LIMIT 200`,
     )
@@ -465,14 +491,48 @@ export async function visitors(ctx: Ctx) {
   return res.results;
 }
 
+/**
+ * Customers who came back today: everyone who has paid (net of refunds, at any time) and was on the site since
+ * midnight in the site's time zone, most recently seen first. Always today, whatever dates the dashboard shows.
+ */
+export async function customersToday(db: D1Database, site: Site, now = Date.now()) {
+  const since = startOfDay(now, site.timezone);
+  const res = await db
+    .prepare(
+      `WITH c AS (
+         SELECT visitor_id, SUM(amount) AS paid, SUM(CASE WHEN kind = 'payment' THEN 1 ELSE 0 END) AS payments,
+                MIN(ts) AS first_paid, MAX(name) AS pay_name, MAX(email) AS pay_email, MAX(country) AS pay_country
+         FROM payments WHERE site_id = ? AND visitor_id IS NOT NULL
+         GROUP BY visitor_id HAVING SUM(amount) > 0
+       )
+       SELECT s.visitor_id, MAX(s.last_seen_at) AS last_seen, COUNT(*) AS visits, SUM(s.pageviews) AS pageviews,
+              SUM(s.duration) AS duration, s.source, s.referrer_domain, s.country, s.city, s.device, s.os, s.browser,
+              s.exit_page AS page, c.paid, c.payments, c.first_paid, c.pay_name, c.pay_email, c.pay_country, v.name, v.email
+       FROM c
+       JOIN sessions s ON s.site_id = ? AND s.visitor_id = c.visitor_id AND s.last_seen_at >= ?
+       LEFT JOIN visitors v ON v.site_id = s.site_id AND v.id = s.visitor_id
+       GROUP BY s.visitor_id
+       ORDER BY last_seen DESC LIMIT 200`,
+    )
+    .bind(site.id, site.id, since)
+    .all();
+  return res.results;
+}
+
 /** Everything one visitor did: visits, pages, clicks, payments. */
 export async function visitorProfile(db: D1Database, site: Site, vid: string) {
   const [v, s, e, p] = await db.batch([
     db.prepare('SELECT * FROM visitors WHERE site_id = ? AND id = ?').bind(site.id, vid),
     db.prepare('SELECT * FROM sessions WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 100').bind(site.id, vid),
     db
-      .prepare('SELECT session_id, ts, type, name, path, props FROM events WHERE site_id = ? AND visitor_id = ? ORDER BY ts DESC LIMIT 1000')
-      .bind(site.id, vid),
+      // Through their visits (indexed) rather than events.visitor_id (not indexed), so opening a profile
+      // reads that person's events only, not every event the site ever had.
+      .prepare(
+        `SELECT e.session_id, e.ts, e.type, e.name, e.path, e.props FROM events e
+         WHERE e.site_id = ? AND e.session_id IN (SELECT id FROM sessions WHERE site_id = ? AND visitor_id = ?) AND e.visitor_id = ?
+         ORDER BY e.ts DESC LIMIT 1000`,
+      )
+      .bind(site.id, site.id, vid, vid),
     db.prepare('SELECT * FROM payments WHERE site_id = ? AND visitor_id = ? ORDER BY ts DESC').bind(site.id, vid),
   ]);
   return {

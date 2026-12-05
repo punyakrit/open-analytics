@@ -18,7 +18,7 @@ function saved(): Theme | null {
 function apply(theme: Theme) {
   document.documentElement.setAttribute('data-theme', theme);
   // The browser's own UI (the address bar on phones) follows the page.
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0f1115' : '#f4f5f7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0a0f1d' : '#eef0f4');
   window.dispatchEvent(new Event(EVENT));
 }
 
@@ -57,6 +57,9 @@ export function useChartColors() {
       visitors: rgb('visitors'),
       revenue: rgb('revenue'),
       grid: rgb('stone-100'),
+      live: rgb('live'),
+      ink: rgb('ink'),
+      paper: rgb('paper'),
       axis: rgb('stone-400'),
       surface: rgb('surface'),
       cursor: rgb('stone-100'),

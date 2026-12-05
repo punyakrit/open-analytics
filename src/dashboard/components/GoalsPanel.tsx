@@ -7,29 +7,49 @@ import { countryName, fmtAgo, fmtDateTime, fmtDuration, fmtNumber, fmtPct } from
 import { useApi } from '../lib/useApi';
 import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Icons';
 
-type Tab = 'goal' | 'funnel' | 'user' | 'journey';
+type Tab = 'today' | 'goal' | 'funnel' | 'user' | 'journey';
+
+/** Seen in the last 10 minutes counts as on the site now (the server's ONLINE_MS). */
+const ONLINE_MS = 10 * 60_000;
 
 export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
-  const { readOnly } = useDash();
+  const { readOnly, site, reloadKey } = useDash();
   const [saved, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
   const [search, setSearch] = useState('');
-  // Users and Journey list individual people (names, emails, payments), so public viewers only get the aggregates.
-  const tabs: Tab[] = readOnly ? ['goal', 'funnel'] : ['goal', 'funnel', 'user', 'journey'];
+  // Users, Journey and Customers today list individual people (names, emails, payments), so public viewers only get
+  // the aggregates.
+  const tabs: Tab[] = readOnly ? ['goal', 'funnel'] : ['today', 'goal', 'funnel', 'user', 'journey'];
   const tab = tabs.includes(saved) ? saved : tabs[0];
+  // Fetched up front so the tab can say how many there are.
+  const { data: today } = useApi<any[]>(readOnly ? null : `/api/sites/${site.id}/customers/today`, reloadKey);
   return (
     <div className="card p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-3">
         <div className="tabs">
           {tabs.map((t) => (
-            <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
-              {t === 'journey' ? 'Journey' : t === 'user' ? 'Users' : t === 'goal' ? 'Goals' : 'Funnel'}
+            <button key={t} className={`tab ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
+              {t === 'today' ? (
+                <span className="flex items-center gap-1.5">
+                  Customers today
+                  {!!today?.length && <span className="num rounded-full bg-revenueSoft px-1.5 text-xs font-semibold text-ink">{today.length}</span>}
+                </span>
+              ) : t === 'journey' ? (
+                'Journey'
+              ) : t === 'user' ? (
+                'Users'
+              ) : t === 'goal' ? (
+                'Goals'
+              ) : (
+                'Funnel'
+              )}
             </button>
           ))}
         </div>
-        {(tab === 'user' || tab === 'journey') && (
+        {(tab === 'user' || tab === 'journey' || tab === 'today') && (
           <input className="input max-w-[240px] py-1.5" placeholder="🔍 Search" value={search} onChange={(e) => setSearch(e.target.value)} />
         )}
       </div>
+      {tab === 'today' && <CustomersToday rows={today ?? null} search={search} />}
       {tab === 'goal' && <Goals totalVisitors={totalVisitors} />}
       {tab === 'funnel' && <Funnels />}
       {tab === 'user' && <Users search={search} />}
@@ -216,7 +236,7 @@ function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canC
   );
 }
 
-function VisitorCell({ id, name, email, country, city, device, os, browser, badge }: Record<string, any>) {
+function VisitorCell({ id, name, email, country, city, device, os, browser, badge, billingCountry, untracked }: Record<string, any>) {
   return (
     <div className="flex items-center gap-3">
       <Avatar id={id} size={44} />
@@ -226,19 +246,37 @@ function VisitorCell({ id, name, email, country, city, device, os, browser, badg
           {badge}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-stone-500">
-          <span className="flex items-center gap-1">
-            <Flag cc={country} size={15} /> {city ? `${city}, ` : ''}
-            {countryName(country)}
-          </span>
-          <span className="flex items-center gap-1">
-            <DeviceIcon name={device} size={15} /> {device}
-          </span>
-          <span className="flex items-center gap-1">
-            <OSIcon name={os} size={15} /> {os}
-          </span>
-          <span className="flex items-center gap-1">
-            <BrowserIcon name={browser} size={15} /> {browser}
-          </span>
+          {country ? (
+            <span className="flex items-center gap-1">
+              <Flag cc={country} size={15} /> {city ? `${city}, ` : ''}
+              {countryName(country)}
+            </span>
+          ) : billingCountry ? (
+            <span className="flex items-center gap-1" title="From the billing address: no visit was recorded for this buyer">
+              <Flag cc={billingCountry} size={15} /> {countryName(billingCountry)}
+            </span>
+          ) : null}
+          {device && (
+            <span className="flex items-center gap-1">
+              <DeviceIcon name={device} size={15} /> {device}
+            </span>
+          )}
+          {os && (
+            <span className="flex items-center gap-1">
+              <OSIcon name={os} size={15} /> {os}
+            </span>
+          )}
+          {browser && (
+            <span className="flex items-center gap-1">
+              <BrowserIcon name={browser} size={15} /> {browser}
+            </span>
+          )}
+          {untracked && (
+            <span className="text-stone-400" title="The tracker never saw the browser this payment came from: usually an ad blocker, or paying on another device">
+              No visit recorded
+            </span>
+          )}
+          {!country && !billingCountry && !device && !untracked && <span className="text-stone-400">Location not recorded</span>}
         </div>
       </div>
     </div>
@@ -279,13 +317,14 @@ function Journey({ search }: { search: string }) {
   if (!data) return <div className="h-40 animate-pulse" />;
   if (!data.length)
     return <div className="p-8 text-center text-sm text-stone-500">No payments in this period. Connect Dodo Payments or Stripe in site settings to see who paid and where they came from.</div>;
-  const unmatched = data.filter((r) => !r.visitor_id).length;
+  // No visitor, or a visitor whose visit was never recorded: either way there's nothing to show of how they came.
+  const unmatched = data.filter((r) => !r.session_id).length;
   return (
     <div className="overflow-x-auto">
       {unmatched > 0 && (
         <div className="mx-3 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span>
-            {unmatched} payment{unmatched > 1 ? 's' : ''} not linked to a visitor yet.{' '}
+            {unmatched} payment{unmatched > 1 ? 's' : ''} not linked to a recorded visit yet.{' '}
             <a className="underline" href={`/site/${site.id}/settings`}>
               Why?
             </a>
@@ -343,12 +382,14 @@ function Journey({ search }: { search: string }) {
                     name={r.name ?? r.pay_name}
                     email={r.email ?? r.pay_email}
                     country={r.country}
-                    city={null}
+                    city={r.city}
                     device={r.device}
                     os={r.os}
                     browser={r.browser}
+                    billingCountry={r.pay_country}
+                    untracked={!r.session_id}
                     badge={
-                      <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">
+                      <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-ink">
                         {r.renewal ? 'Returning' : 'Customer'}
                       </span>
                     }
@@ -425,7 +466,7 @@ function Users({ search }: { search: string }) {
                     device={r.device}
                     os={r.os}
                     browser={r.browser}
-                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">Customer</span> : null}
+                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-ink">Customer</span> : null}
                   />
                 </td>
                 <td className="py-3">
@@ -443,6 +484,79 @@ function Users({ search }: { search: string }) {
         </tbody>
       </table>
       {!search && <ShowAll total={data.length} shown={all ? data.length : 10} onClick={() => setAll(true)} />}
+    </div>
+  );
+}
+
+/** Everyone who has paid you and was on the site today, most recently seen first. Ignores the dates picked above. */
+function CustomersToday({ rows, search }: { rows: any[] | null; search: string }) {
+  const { money, openVisitor } = useDash();
+  const [all, setAll] = useState(false);
+  if (!rows) return <div className="h-40 animate-pulse" />;
+  if (!rows.length)
+    return <div className="p-8 text-center text-sm text-stone-500">None of your customers has been on the site today yet. They show up here as soon as one comes back.</div>;
+  const now = Date.now();
+  const list = rows.filter((r) => matches(r, search));
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] text-[15px]">
+        <thead>
+          <tr className="text-left text-sm text-stone-500">
+            <th className="px-3 pb-3 font-medium">Customer</th>
+            <th className="pb-3 font-medium">Paid</th>
+            <th className="pb-3 font-medium">Today</th>
+            <th className="pb-3 font-medium">Last page</th>
+            <th className="px-3 pb-3 text-right font-medium">Last seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.slice(0, all || search ? undefined : 10).map((r) => {
+            const online = now - r.last_seen < ONLINE_MS;
+            return (
+              <tr key={r.visitor_id} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50" onClick={() => openVisitor(r.visitor_id)}>
+                <td className="px-3 py-3">
+                  <VisitorCell
+                    id={r.visitor_id}
+                    name={r.name ?? r.pay_name}
+                    email={r.email ?? r.pay_email}
+                    country={r.country}
+                    city={r.city}
+                    device={r.device}
+                    billingCountry={r.pay_country}
+                  />
+                </td>
+                <td className="py-3">
+                  <div className="font-medium">{money(r.paid)}</div>
+                  <div className="text-xs text-stone-500">
+                    {r.payments > 1 ? `${r.payments} payments, first` : 'Paid'} {fmtAgo(now - r.first_paid)} ago
+                  </div>
+                </td>
+                <td className="py-3">
+                  <div>
+                    {r.visits} visit{r.visits === 1 ? '' : 's'}, {fmtNumber(r.pageviews)} page{r.pageviews === 1 ? '' : 's'}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-stone-500">
+                    <SourceIcon source={r.source} domain={r.referrer_domain} size={12} /> {r.source}
+                  </div>
+                </td>
+                <td className="max-w-[220px] truncate py-3 text-sm text-stone-600" title={r.page ?? ''}>
+                  {r.page ?? '—'}
+                </td>
+                <td className="whitespace-nowrap px-3 py-3 text-right">
+                  {online ? (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-live">
+                      <span className="h-2 w-2 rounded-full bg-live" /> On the site now
+                    </span>
+                  ) : (
+                    <span className="text-stone-500">{fmtAgo(now - r.last_seen)} ago</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!search && <ShowAll total={list.length} shown={all ? list.length : 10} onClick={() => setAll(true)} />}
     </div>
   );
 }

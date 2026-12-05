@@ -25,6 +25,13 @@ export interface PaymentInput {
   /** What the customer was charged, when `amount`/`currency` is already the provider's own conversion. */
   originalAmount?: number | null;
   originalCurrency?: string | null;
+  /** Billing country (ISO alpha-2), from the payment provider. */
+  country?: string | null;
+}
+
+/** A two-letter country code, or null. */
+export function countryCode(v: unknown): string | null {
+  return typeof v === 'string' && /^[a-z]{2}$/i.test(v.trim()) ? v.trim().toUpperCase() : null;
 }
 
 export type MatchedBy = 'metadata' | 'return_page' | 'customer' | 'email' | 'timing';
@@ -49,6 +56,16 @@ async function attribute(db: D1Database, site: Site, p: PaymentInput) {
   let visitorId = p.visitorId ?? null;
   let matchedBy: MatchedBy | null = visitorId ? 'metadata' : null;
   let renewal = !!p.renewal;
+
+  // Checkout metadata can name a visitor the tracker never heard from: their browser blocked the script, or the
+  // id was made somewhere else. Crediting that id gives a buyer with no visit at all ("Unknown" everywhere), so
+  // look for the real visit first and keep the metadata id only as the last resort.
+  let unseen: string | null = null;
+  if (visitorId && !(await visited(db, site, visitorId))) {
+    unseen = visitorId;
+    visitorId = null;
+    matchedBy = null;
+  }
 
   if (!visitorId) {
     const claim = await db
@@ -94,13 +111,27 @@ async function attribute(db: D1Database, site: Site, p: PaymentInput) {
     if (t.visitorId) [visitorId, matchedBy] = [t.visitorId, 'timing'];
     reason = t.reason;
   }
+  if (!visitorId && unseen) {
+    // Nothing better: keep the id from the checkout, so later payments and an identify() can still join up.
+    [visitorId, matchedBy] = [unseen, 'metadata'];
+    reason = 'The checkout named a visitor this site never recorded a visit from (an ad blocker, or another device)';
+  }
 
   let sessionId: string | null = null;
   if (visitorId) {
     const s = await db.prepare(creditedSessionSql()).bind(site.id, visitorId, p.ts + 60_000).first<{ id: string }>();
-    sessionId = s?.id ?? p.sessionId ?? null;
+    // Only a visit that was actually recorded: an id from the metadata that never arrived would point at nothing.
+    sessionId = s?.id ?? (p.sessionId && (await sessionExists(db, site, p.sessionId)) ? p.sessionId : null);
   }
-  return { visitorId, sessionId, renewal, matchedBy, reason };
+  return { visitorId, sessionId, renewal, matchedBy, reason, tracked: visitorId !== null && visitorId !== unseen };
+}
+
+/** Has this visitor opened at least one page on the site? */
+async function visited(db: D1Database, site: Site, visitorId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM sessions WHERE site_id = ? AND visitor_id = ? LIMIT 1').bind(site.id, visitorId).first());
+}
+async function sessionExists(db: D1Database, site: Site, sessionId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM sessions WHERE site_id = ? AND id = ? LIMIT 1').bind(site.id, sessionId).first());
 }
 
 const TIMING_WINDOW_MS = 3 * 3_600_000;
@@ -162,13 +193,15 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput)
   }
   // Seen before (a retry, or Stripe's invoice.paid arriving before checkout.session.completed): fill in what
   // was missing, and let checkout metadata win over a weaker match.
-  const better = `(payments.visitor_id IS NULL OR excluded.matched_by = 'metadata')`;
+  // A payment credited to no recorded visit yet also takes a better match.
+  const better = `(payments.visitor_id IS NULL OR payments.session_id IS NULL OR excluded.matched_by = 'metadata')`;
   const stmts = [
     db
       .prepare(
-        `INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, renewal, matched_by, subscription_id, checkout_id, product_id, original_amount, original_currency)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, renewal, matched_by, subscription_id, checkout_id, product_id, original_amount, original_currency, country)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
+           country = COALESCE(payments.country, excluded.country),
            visitor_id = CASE WHEN ${better} THEN COALESCE(excluded.visitor_id, payments.visitor_id) ELSE payments.visitor_id END,
            session_id = CASE WHEN ${better} THEN COALESCE(excluded.session_id, payments.session_id) ELSE payments.session_id END,
            matched_by = CASE WHEN ${better} THEN COALESCE(excluded.matched_by, payments.matched_by) ELSE payments.matched_by END,
@@ -196,6 +229,7 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput)
         p.productId ?? null,
         money.original_amount,
         money.original_currency,
+        countryCode(p.country),
       ),
   ];
   // A payment tells us who an anonymous visitor really is.
@@ -211,12 +245,31 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput)
   return { visitorId, sessionId };
 }
 
-/** Try again to link payments that have no visitor yet (e.g. ones recorded before a fallback existed). */
+/**
+ * Try again to link payments to the visit they came from: ones with no visitor yet (e.g. recorded before a fallback
+ * existed), and ones credited to a visitor this site never recorded a visit from.
+ */
 export async function rematchPayments(db: D1Database, site: Site) {
   const rows = await db
-    .prepare("SELECT * FROM payments WHERE site_id = ? AND kind = 'payment' AND visitor_id IS NULL ORDER BY ts LIMIT 500")
+    .prepare(
+      `SELECT * FROM payments p WHERE p.site_id = ? AND p.kind = 'payment'
+         AND (p.visitor_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.site_id = p.site_id AND s.visitor_id = p.visitor_id))
+       ORDER BY ts LIMIT 500`,
+    )
     .bind(site.id)
-    .all<{ id: string; ts: number; amount: number; currency: string; customer_id: string | null; email: string | null; name: string | null; provider: string; subscription_id: string | null; renewal: number }>();
+    .all<{
+      id: string;
+      ts: number;
+      amount: number;
+      currency: string;
+      visitor_id: string | null;
+      customer_id: string | null;
+      email: string | null;
+      name: string | null;
+      provider: string;
+      subscription_id: string | null;
+      renewal: number;
+    }>();
   let matched = 0;
   const details: { id: string; name: string | null; matched: boolean; reason: string | null }[] = [];
   for (const r of rows.results) {
@@ -227,6 +280,7 @@ export async function rematchPayments(db: D1Database, site: Site) {
       amount: r.amount,
       kind: 'payment',
       currency: r.currency,
+      visitorId: r.visitor_id,
       customerId: r.customer_id,
       email: r.email,
       name: r.name,
@@ -234,8 +288,8 @@ export async function rematchPayments(db: D1Database, site: Site) {
       // A known renewal stays one, and is never matched by checkout timing.
       renewal: r.renewal === 1,
     });
-    details.push({ id: r.id, name: r.name, matched: !!a.visitorId, reason: a.reason });
-    if (!a.visitorId) continue;
+    details.push({ id: r.id, name: r.name, matched: a.tracked, reason: a.tracked ? null : a.reason });
+    if (!a.tracked || !a.visitorId) continue;
     matched++;
     await db.batch([
       db
@@ -425,6 +479,7 @@ export function dodoPaymentInput(site: Site, data: Record<string, any>, ts: numb
     renewal: dodoIsRenewal(data),
     originalAmount: currency !== chargedCurrency ? charged : null,
     originalCurrency: currency !== chargedCurrency ? chargedCurrency : null,
+    country: countryCode((data.billing as Record<string, unknown> | undefined)?.country) ?? countryCode(customer.country),
   };
 }
 
@@ -551,6 +606,7 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
       name: str(o.customer_details?.name),
       subscriptionId,
       checkoutId: str(o.id),
+      country: countryCode(o.customer_details?.address?.country),
     });
   } else if (event.type === 'invoice.paid') {
     // One-time Checkout payments are counted above; here only subscription invoices (first payment and renewals).
@@ -573,6 +629,7 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
       name: str(o.customer_name),
       subscriptionId,
       renewal: o.billing_reason === 'subscription_cycle',
+      country: countryCode(o.customer_address?.country),
     });
   } else if (event.type === 'charge.refunded') {
     const original =
@@ -650,6 +707,7 @@ export async function handlePaymentApi(c: Context<AppEnv>) {
     email: str(b.email)?.toLowerCase() ?? null,
     name: str(b.name),
     renewal: b.renewal === true,
+    country: str(b.country),
   });
   return c.json({ ok: true, attributed: !!res.sessionId, visitor_id: res.visitorId });
 }
